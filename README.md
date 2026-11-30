@@ -103,7 +103,8 @@ python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py models   # 看当前用
 
 包里带的是**公司自建 Key**（`cgw_live_*`），不是 Anthropic 的官方 Key：
 
-- 自建 Key 只存在你的环境变量里（`CLAUDE_GATEWAY_KEY`），不在包里、不在仓库里
+- 自建 Key 由管理员**单独提供**，只存在你的环境变量里（`CLAUDE_GATEWAY_KEY`）
+- 包里、仓库里、代码里都没有任何 Key；`python3 tests/test_flow.py` 里有一项检查专门防这个
 - 它只用于访问公司网关，可以随时吊销，吊销后立刻失效
 - 网关用映射表把它换成真实上游 Key，**上游 Key 永远不会下发到员工机器**
 - 传输走 TLS + 固定证书校验，不是明文

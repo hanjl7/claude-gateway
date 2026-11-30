@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -269,6 +270,38 @@ class TestModelResolution(unittest.TestCase):
         self.cfg["models"]["resolve"] = "pinned"
         resolver.apply([{"id": "claude-fable-9-9", "line": "fable"}], self.cfg)
         self.assertEqual(cfgmod.model_ref(self.cfg, "fable"), "claude-fable-5-2")
+
+
+class TestNoSecretsShipped(unittest.TestCase):
+    """The package must never carry a credential: users get the key separately."""
+
+    PATTERNS = [
+        re.compile(r"cgw_live_[0-9a-fA-F]{16,}"),      # our gateway key
+        re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}"),      # upstream key
+        re.compile(r"sk-ant-usr-[A-Za-z0-9_\-]{20,}"),
+    ]
+    SKIP_DIRS = {"__pycache__", ".git"}
+
+    def test_no_key_material_in_skill_tree(self):
+        hits = []
+        for path in SKILL.rglob("*"):
+            if not path.is_file() or any(p in self.SKIP_DIRS for p in path.parts):
+                continue
+            if path.name == "gw.crt":       # public certificate, not a secret
+                continue
+            try:
+                text = path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            for rx in self.PATTERNS:
+                if rx.search(text):
+                    hits.append(f"{path.relative_to(SKILL)}: /{rx.pattern}/")
+        self.assertEqual(hits, [], "包内出现密钥素材：" + "; ".join(hits))
+
+    def test_no_key_file_present(self):
+        for name in ("gateway.key", "employee.token", "api_key"):
+            self.assertFalse((SKILL / "assets" / name).exists(),
+                             f"assets/{name} 不应随包分发")
 
 
 class TestWebSpaDetection(unittest.TestCase):
