@@ -1,0 +1,119 @@
+# Claude 模型（WorkBuddy Skill）
+
+在 WorkBuddy 里直接使用 Claude 模型 —— **不需要 API Key、不需要代理、不需要装 Claude Code、不需要碰命令行**。
+
+装好之后，在对话框里说一句"用 Claude 帮我……"就行。
+
+## 安装
+
+### 一条命令（推荐）
+
+把下面这行的 `cgw_live_xxx` 换成管理员给你的 Key，整行发给同事，粘进终端回车即可：
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/hanjl7/claude-gateway/main/install.sh) cgw_live_xxx
+```
+
+脚本会：装到 `~/.workbuddy/skills/claude-gateway` → 写入 Key → 自检 → 打印结果。
+不需要装 git（没有就自动下压缩包），不需要会命令行。
+
+### 已经装过，想更新
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/hanjl7/claude-gateway/main/install.sh)
+```
+
+不带 Key 参数就只更新代码，不动你已有的 Key。
+
+### 离线 / 内网
+
+管理员可以直接发 zip：解压到 `~/.workbuddy/skills/claude-gateway`，
+或在 WorkBuddy「技能 → 安装本地技能」里选 zip。
+
+### 没有 Key 行不行
+
+代码是公开的，**Key 不放在仓库里**（否则任何人都能白用公司的额度）。所以安装时用上面的
+一条命令把 Key 传进去，或者装完再补：
+
+```bash
+python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py set-key cgw_live_xxx
+```
+
+## 怎么用
+
+在 WorkBuddy 里直接说人话：
+
+> 用 Claude 帮我评审这份合同的付款条款
+
+WorkBuddy 会调用本 skill，自动选模型、自动控制成本，把答案整理成人话给你。你不需要知道背后用的是哪个模型。
+
+想自己跑命令行也可以：
+
+```bash
+cd ~/.workbuddy/skills/claude-gateway
+python3 scripts/cg.py ask "把这份财报提炼成三条结论" --file ./财报.txt
+python3 scripts/cg.py chat          # 连续追问
+```
+
+## 它会替你做什么
+
+| 情况 | 自动行为 |
+| --- | --- |
+| 翻译、润色、改格式 | 用最快的 haiku，约 1–3 秒，成本近乎为零 |
+| 写报告、分析、评审 | 用 fable（默认），思考强度自动调 |
+| 架构设计、复杂推理 | 升到 opus + 高强度思考 |
+| 对话变长 | 上下文到 55% 自动压缩，对话不会突然失忆 |
+| 某个模型不可用 | 自动换备用模型，不报错给你 |
+
+## 出问题怎么办
+
+```bash
+python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py doctor
+```
+
+| 提示 | 意思 | 怎么办 |
+| --- | --- | --- |
+| `自建 Key 缺失` | 包里的 Key 文件丢了 | 找管理员要 `cgw_live_...`，跑 `cg set-key <key>` |
+| `401` / Key 失效 | Key 被吊销或换过 | 同上，换新 Key |
+| `connect` / 超时 | 公司网络挡了 7771 | 找 IT 放行，或换网络 |
+| `model ... not found` | 模型下线 | 已在 `fallback_chain` 里自动兜底，通常无需处理 |
+
+## 关于 Key
+
+包里带的是**公司自建 Key**（`cgw_live_*`），不是 Anthropic 的官方 Key：
+
+- 自建 Key 只用于访问公司网关，可以随时吊销，吊销后立刻失效
+- 网关用映射表把它换成真实上游 Key，**上游 Key 永远不会下发到员工机器**
+- 传输走 TLS + 固定证书校验，不是明文
+
+## 目录结构
+
+```
+claude-gateway/
+├── SKILL.md                     技能说明（WorkBuddy 读取）
+├── config/default.toml          内置配置，开箱即用
+├── assets/gateway.key           公司自建 Key
+├── assets/gw.crt                网关证书（固定校验用）
+├── scripts/cg.py                命令行入口
+├── scripts/{router,context,transport,llm,sessions,cfg}.py
+├── references/                  路由规则、上下文方案、协议、管理员手册
+└── tests/                       离线测试（mock 网关，14 项）
+```
+
+跑测试：
+
+```bash
+cd ~/.workbuddy/skills/claude-gateway && python3 tests/test_flow.py
+```
+
+## 给管理员
+
+网关部署、Key 发放与吊销、按 key 的用量日志、限流参数，见
+[references/admin.md](references/admin.md)。
+
+要点：上游 Anthropic Key 只存在于服务器 `/etc/nginx/conf.d/claude-keys.conf`（600），
+**不要**把它提交到任何仓库。
+
+## 许可
+
+MIT

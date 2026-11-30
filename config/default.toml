@@ -1,0 +1,25 @@
+# 员工默认配置 —— skill 自带，用户无需设置任何东西
+# 这里发的是公司自建 Key（cgw_live_*），不是 Anthropic 的 Key。
+# 网关用映射表把它换成真实上游 Key，所以员工机器上永远拿不到上游密钥。
+
+[gateway]
+base_url = "https://104.233.200.184:7771"
+auth_header = "x-gw-key"                         # 只发公司自建 Key
+api_key_file = "assets/gateway.key"              # 相对 skill 目录
+tls_ca_file = "assets/gw.crt"                    # 固定证书，防中间人
+verify_tls = true
+timeout_s = 300
+connect_timeout_s = 10
+max_retries = 3
+
+[transport]
+mode = "direct"                                  # 公网直达，无需 SSH
+
+[models]
+default = "fable"
+main = "fable"
+send = "id"
+fallback_chain = ["fable", "sonnet", "haiku"]
+
+[ui]
+show_routing = false
