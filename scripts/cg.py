@@ -66,6 +66,7 @@ _ensure_python()
 import cfg as cfgmod
 import context as ctxmod
 import llm
+import resolver
 import router
 import sessions as sessmod
 import transport
@@ -99,6 +100,8 @@ def _boot(args, need_endpoint: bool = True):
         base, diag = transport.resolve_endpoint(cfg, log=lambda m: say(m, dim=True, err=True))
         backend = llm.make_backend(cfg, base, key,
                                    log=lambda m: say(m, dim=True, err=True))
+        # logical name -> newest real model; cached, never fatal
+        resolver.refresh(cfg, backend, log=lambda m: say(m, dim=True, err=True))
     return cfg, key, base, diag, backend
 
 
@@ -552,6 +555,14 @@ def cmd_chat(args) -> int:
 # --------------------------------------------------------------------------
 def cmd_route(args) -> int:
     cfg = cfgmod.load_config(args.config)
+    try:
+        key = cfgmod.api_key(cfg, required=False)
+        if key:
+            base, _ = transport.resolve_endpoint(cfg, log=lambda m: None)
+            resolver.refresh(cfg, llm.make_backend(cfg, base, key, log=lambda m: None),
+                             log=lambda m: None)
+    except Exception:  # noqa: BLE001  route must work offline
+        pass
     store = _store(cfg)
     session = store.load(args.session) or sessmod.Session(
         id="preview", model=cfg["models"]["default"])
@@ -584,10 +595,16 @@ def cmd_models(args) -> int:
     say(f"网关 {base} 返回 {len(models)} 个模型：")
     for m in models:
         say(f"  · {m['id']}")
-    say("\n本地登记（别名 -> id, 档位）：")
+    try:
+        resolver.refresh(cfg, backend, force=args.refresh, log=lambda m: say(m, dim=True))
+    except Exception:  # noqa: BLE001
+        pass
+    say("\n别名解析（每行取网关最新）：")
     for alias, spec in cfg["models"]["registry"].items():
         mark = " *" if alias == cfg["models"]["default"] else "  "
-        say(f" {mark} {alias:<8} {spec['id']:<28} {spec.get('tier','')}")
+        resolved_id = cfgmod.model_ref(cfg, alias)
+        note = "在线" if cfgmod.resolved(alias) else "内置"
+        say(f" {mark} {alias:<8} -> {resolved_id:<24} {spec.get('tier',''):<9} {note}")
     return 0
 
 
@@ -909,8 +926,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--show-routing", action="store_true")
     sp.set_defaults(func=cmd_chat)
 
-    sp = sub.add_parser("models", help="列出网关模型")
+    sp = sub.add_parser("models", help="列出网关模型与别名解析")
     sp.add_argument("--json", action="store_true")
+    sp.add_argument("--refresh", action="store_true", help="忽略缓存重新解析")
     sp.set_defaults(func=cmd_models)
 
     sp = sub.add_parser("session", help="会话管理")

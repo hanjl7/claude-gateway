@@ -87,6 +87,10 @@ DEFAULTS: dict[str, Any] = {
         # alias: send `alias` to the gateway (recommended, proxies resolve it)
         # id:    send the pinned full id from models.registry
         "send": "id",
+        # latest: ask the gateway which model is newest on each line (default)
+        # pinned: always use registry.<alias>.id
+        "resolve": "latest",
+        "resolve_ttl_s": 43_200,
         "tier_preference": {
             "fast": ["haiku"],
             "balanced": ["sonnet", "fable"],
@@ -95,6 +99,7 @@ DEFAULTS: dict[str, Any] = {
         },
         "registry": {
             "fable": {
+                "line": "fable",
                 "alias": "fable",
                 "id": "claude-fable-5-2",
                 "thinking_style": "adaptive",
@@ -106,6 +111,7 @@ DEFAULTS: dict[str, Any] = {
                 "output_cost": 15.0,
             },
             "sonnet": {
+                "line": "sonnet",
                 "alias": "sonnet",
                 "id": "claude-sonnet-5-5",
                 "thinking_style": "adaptive",
@@ -117,6 +123,7 @@ DEFAULTS: dict[str, Any] = {
                 "output_cost": 15.0,
             },
             "opus": {
+                "line": "opus",
                 "alias": "opus",
                 "id": "claude-opus-5-5",
                 "thinking_style": "adaptive",
@@ -128,6 +135,7 @@ DEFAULTS: dict[str, Any] = {
                 "output_cost": 75.0,
             },
             "haiku": {
+                "line": "haiku",
                 "alias": "haiku",
                 "id": "claude-haiku-5-5",
                 "tier": "fast",
@@ -330,6 +338,10 @@ def validate(cfg: dict) -> None:
             if req not in spec:
                 raise ConfigError(f"models.registry.{alias} missing required key {req!r}")
 
+    resolve = cfg.get("models", {}).get("resolve", "latest")
+    if resolve not in {"latest", "pinned"}:
+        raise ConfigError(f"models.resolve must be latest|pinned, got {resolve!r}")
+
     send = cfg.get("models", {}).get("send")
     if send not in {"alias", "id"}:
         raise ConfigError(f"models.send must be alias|id, got {send!r}")
@@ -420,19 +432,47 @@ def mask(secret: str | None) -> str:
 # --------------------------------------------------------------------------
 # model helpers
 # --------------------------------------------------------------------------
+# Populated by resolver.refresh(): alias -> {"id": ..., "context_window": ...}
+_RESOLVED: dict[str, dict] = {}
+
+
+def set_resolved(alias: str, entry: dict) -> None:
+    _RESOLVED[alias] = dict(entry)
+
+
+def resolved(alias: str) -> dict:
+    return _RESOLVED.get(alias, {})
+
+
 def model_ref(cfg: dict, alias: str) -> str:
-    """Wire-level model string for `alias`, honouring models.send."""
+    """Wire-level model string for `alias`.
+
+    models.resolve = "latest" (default): use whatever the gateway says is the
+    newest model on that line, so old skill packages keep working as Anthropic
+    ships new versions. Falls back to the pinned registry id.
+    """
+    if cfg["models"].get("resolve", "latest") == "latest":
+        hit = _RESOLVED.get(alias, {}).get("id")
+        if hit:
+            return hit
     spec = cfg["models"]["registry"].get(alias)
     if not spec:
-        # allow passing through an arbitrary id the gateway knows about
         return alias
-    if cfg["models"].get("send", "alias") == "id":
+    if cfg["models"].get("send", "id") == "id":
         return spec.get("id", alias)
     return spec.get("alias", alias)
 
 
 def model_spec(cfg: dict, alias: str) -> dict:
-    return cfg["models"]["registry"].get(alias, {})
+    """Registry spec merged with what the gateway reported (window/output)."""
+    spec = dict(cfg["models"]["registry"].get(alias, {}))
+    hit = _RESOLVED.get(alias, {})
+    for k in ("context_window", "max_output", "display_name"):
+        if hit.get(k):
+            spec[k] = hit[k]
+    if hit.get("id"):
+        spec["resolved_id"] = hit["id"]
+    return spec
 
 
 def aliases_for_tier(cfg: dict, tier: str) -> list[str]:

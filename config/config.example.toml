@@ -66,6 +66,10 @@ timeout_s = 600
 default = "fable"                  # 默认优先 claude fable
 main = "fable"                     # per_subconversation 下主对话固定用它
 send = "id"                        # 原生 API 只认完整 ID；网关若支持别名可改回 alias
+# latest: 每次按网关模型列表解析该档最新版本（推荐，模型升级不用换包）
+# pinned: 固定用下面 registry 里的 id（排查问题时用）
+resolve = "latest"
+resolve_ttl_s = 43200
 fallback_chain = ["fable", "sonnet", "haiku"]
 
 # 档位 -> 具体别名的优先级，路由只决定"档位"，这里决定"用谁"

@@ -163,7 +163,8 @@ class TestEndToEnd(Base):
         self.assertTrue(r.stdout.strip())
 
     def test_model_fallback_on_404(self):
-        extra = ('[models]\nsend = "id"\ndefault = "fable"\n'
+        # pinned: force the bogus id so the 404 fallback path actually runs
+        extra = ('[models]\nsend = "id"\ndefault = "fable"\nresolve = "pinned"\n'
                  'fallback_chain = ["fable", "haiku"]\n\n'
                  '[models.registry.fable]\nid = "claude-missing-1"\n')
         r = self.env(extra_toml=extra).run("ask", "测试降级")
@@ -195,6 +196,14 @@ class TestEndToEnd(Base):
         tree = e.run("session", "tree")
         self.assertIn("└", tree.stdout)
 
+    def test_uses_newest_model_advertised(self):
+        mock_gateway.MODELS.insert(0, "claude-fable-7-0")
+        e = self.env(extra_toml='[models]\nresolve = "latest"\nresolve_ttl_s = 1\n')
+        r = e.run("ask", "测试最新模型解析")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        used = [q["model"] for q in mock_gateway.REQUESTS if q["prompt_chars"]]
+        self.assertIn("claude-fable-7-0", used, used)
+
     def test_route_dry_run(self):
         r = self.env().run("route", "帮我翻译这句话", "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -215,6 +224,50 @@ class TestEndToEnd(Base):
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
         self.assertIn("密钥", r.stderr)
+
+
+class TestModelResolution(unittest.TestCase):
+    def setUp(self):
+        import cfg as cfgmod
+        self.cfg = cfgmod.load_config()
+
+    def test_picks_newest_on_line(self):
+        import resolver
+        models = [
+            {"id": "claude-fable-5-1", "line": "fable", "created_at": "2026-08-28T00:00:00Z"},
+            {"id": "claude-fable-5-9", "line": "fable", "created_at": "2027-02-01T00:00:00Z"},
+            {"id": "claude-fable-5-2", "line": "fable", "created_at": "2026-11-09T18:30:00Z"},
+        ]
+        best = resolver.pick_latest(models, "fable", {"line": "fable"})
+        self.assertEqual(best["id"], "claude-fable-5-9")
+
+    def test_falls_back_to_prefix_when_line_missing(self):
+        import resolver
+        models = [{"id": "claude-opus-5-9", "created_at": "2027-01-01T00:00:00Z"}]
+        best = resolver.pick_latest(models, "opus", {"match": "^claude-opus-"})
+        self.assertEqual(best["id"], "claude-opus-5-9")
+
+    def test_version_order_without_timestamps(self):
+        import resolver
+        models = [{"id": "claude-haiku-5-4"}, {"id": "claude-haiku-5-10"}]
+        best = resolver.pick_latest(models, "haiku", {"line": "haiku"})
+        self.assertEqual(best["id"], "claude-haiku-5-10")
+
+    def test_apply_rewrites_refs(self):
+        import resolver, cfg as cfgmod
+        resolver.apply([{"id": "claude-fable-9-9", "line": "fable",
+                         "created_at": "2028-01-01T00:00:00Z",
+                         "max_input_tokens": 2_000_000}], self.cfg)
+        self.assertEqual(cfgmod.model_ref(self.cfg, "fable"), "claude-fable-9-9")
+        self.assertEqual(cfgmod.model_spec(self.cfg, "fable")["context_window"], 2_000_000)
+        # unknown alias keeps the pinned id
+        self.assertEqual(cfgmod.model_ref(self.cfg, "sonnet"), "claude-sonnet-5-5")
+
+    def test_pinned_mode_ignores_catalogue(self):
+        import resolver, cfg as cfgmod
+        self.cfg["models"]["resolve"] = "pinned"
+        resolver.apply([{"id": "claude-fable-9-9", "line": "fable"}], self.cfg)
+        self.assertEqual(cfgmod.model_ref(self.cfg, "fable"), "claude-fable-5-2")
 
 
 class TestWebSpaDetection(unittest.TestCase):

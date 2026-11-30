@@ -67,9 +67,14 @@
 | `default` | `fable` | 新会话的起始模型 |
 | `main` | `fable` | `per_subconversation` 下主对话锁定的模型 |
 | `send` | `id` | 原生 Messages API 只认完整 ID（发 `fable` 会 404）。网关若做别名映射再改 `alias` |
+| `resolve` | `latest` | `latest`：每次按网关模型列表解析最新版本；`pinned`：固定用 `registry.<alias>.id` |
+| `resolve_ttl_s` | 43200 | 解析结果缓存 12 小时，避免每次调用都查列表 |
 | `fallback_chain` | `["fable","sonnet","haiku"]` | 遇到模型 404/400 时的降级顺序 |
 | `tier_preference` | 见下 | 档位 → 别名优先级 |
-| `registry.<alias>` | — | `alias` / `id` / `tier` / `context_window` / `max_output` / `thinking_levels` / `input_cost` / `output_cost` |
+| `registry.<alias>` | — | `line`（对应网关的 line 字段）/ `alias` / `id`（兜底）/ `tier` / `context_window` / `max_output` / `thinking_levels` / `input_cost` / `output_cost` |
+
+`resolve = "latest"` 时，`context_window` / `max_output` 也会被网关返回的
+`max_input_tokens` / `max_tokens` 覆盖，因此新模型上线后窗口大小自动跟着变。
 
 档位映射默认值：
 
