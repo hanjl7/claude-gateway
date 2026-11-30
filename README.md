@@ -27,8 +27,10 @@ bash <(curl -fsSL https://raw.githubusercontent.com/hanjl7/claude-gateway/main/i
 
 ### 离线 / 内网
 
-管理员可以直接发 zip：解压到 `~/.workbuddy/skills/claude-gateway`，
-或在 WorkBuddy「技能 → 安装本地技能」里选 zip。
+管理员直接发 zip（带 Key，走内部 IM 或文件服务器）：解压到
+`~/.workbuddy/skills/claude-gateway`，或在 WorkBuddy「技能 → 安装本地技能」里选 zip。
+
+zip 不放在这个仓库里 —— 仓库是公开的，Key 不能跟着公开。
 
 ### 没有 Key 行不行
 
@@ -92,7 +94,7 @@ python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py doctor
 claude-gateway/
 ├── SKILL.md                     技能说明（WorkBuddy 读取）
 ├── config/default.toml          内置配置，开箱即用
-├── assets/gateway.key           公司自建 Key
+├── assets/gateway.key           公司自建 Key（不在仓库里，安装时写入）
 ├── assets/gw.crt                网关证书（固定校验用）
 ├── scripts/cg.py                命令行入口
 ├── scripts/{router,context,transport,llm,sessions,cfg}.py
