@@ -41,6 +41,8 @@ else
   rm -rf "$tmp"
 fi
 
+chmod +x "$DEST/scripts/cg.py" 2>/dev/null || true
+
 if [ -n "$KEY" ]; then
   say "→ 绑定访问 Key 到环境变量"
   python3 "$DEST/scripts/cg.py" bind "$KEY" || die "Key 绑定失败，见上面的提示"

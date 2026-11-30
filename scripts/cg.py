@@ -27,6 +27,23 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
+def _init_console() -> None:
+    """Windows consoles default to GBK; Chinese output would crash or garble."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+        ctypes.windll.kernel32.SetConsoleCP(65001)
+    except Exception:
+        pass
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
 def _ensure_python() -> None:
     """tomllib needs 3.11+. Login shells sometimes resolve an older python3,
     so hop to a newer interpreter (prefer WorkBuddy's bundled one)."""
@@ -37,18 +54,25 @@ def _ensure_python() -> None:
     import subprocess
 
     home = Path.home()
-    cands = sorted(glob.glob(str(home / ".workbuddy/binaries/python/versions/*/bin/python3")),
-                   reverse=True)
-    cands += [str(home / ".workbuddy/binaries/python/current/bin/python3")]
-    cands += ["python3.13", "python3.12", "python3.11"]
+    base = home / ".workbuddy" / "binaries" / "python"
+    patterns = ["versions/*/bin/python3", "versions/*/python.exe",
+                "versions/*/Scripts/python.exe", "current/bin/python3",
+                "current/python.exe"]
+    cands: list[str] = []
+    for pat in patterns:
+        cands += sorted(glob.glob(str(base / pat)), reverse=True)
+    cands += ["python3.13", "python3.12", "python3.11", "py", "python"]
     for cand in cands:
         exe = cand if os.path.sep in cand else shutil.which(cand)
         if not exe or not os.path.isfile(exe) or os.path.realpath(exe) == os.path.realpath(sys.executable):
             continue
+        args = [exe, "-c",
+                "import sys;print(sys.version_info[0]*100+sys.version_info[1])"]
+        if Path(exe).name.lower() in ("py", "py.exe"):
+            args.insert(1, "-3")
         try:
-            ver = subprocess.run(
-                [exe, "-c", "import sys;print(sys.version_info[0]*100+sys.version_info[1])"],
-                capture_output=True, text=True, timeout=10).stdout.strip()
+            ver = subprocess.run(args, capture_output=True, text=True,
+                                 timeout=10).stdout.strip()
         except Exception:
             continue
         if ver.isdigit() and int(ver) >= 311:
@@ -61,6 +85,7 @@ def _ensure_python() -> None:
 
 
 
+_init_console()
 _ensure_python()
 
 import cfg as cfgmod
@@ -818,10 +843,13 @@ def cmd_bind(args) -> int:
         say("  网络问题可以先绑定，稍后再用 doctor 复查；Key 无效则必须换。", err=True)
 
     if os.name == "nt":
-        import subprocess
-        subprocess.run(["setx", "CLAUDE_GATEWAY_KEY", key], check=False,
-                       capture_output=True, text=True)
-        say(f"→ 已写入用户环境变量（setx）。{C_WARN}需要重开终端/重启 WorkBuddy{C_OFF}")
+        if not _bind_windows_user_env(key):
+            say(f"  {C_BAD}写入用户环境变量失败{C_OFF}：可以只在本窗口临时生效", err=True)
+            say("  改用 PowerShell 手动设置：", err=True)
+            say(f'    [Environment]::SetEnvironmentVariable("CLAUDE_GATEWAY_KEY","{key}","User")',
+                err=True)
+        else:
+            say("→ 已写入用户环境变量（当前用户，永久生效）")
     else:
         rc = _rc_target()
         _upsert_block(rc, key)
@@ -830,20 +858,53 @@ def cmd_bind(args) -> int:
 
     say("")
     say(f"{C_OK}绑定完成{C_OFF}。Key 只存在环境变量里（{cfgmod.mask(key)}），skill 包里不再携带。")
-    say(f"{C_DIM}当前终端立即生效： eval \"$(python3 scripts/cg.py env --sh)\"{C_OFF}")
-    say(f"{C_DIM}新开终端或重启 WorkBuddy 后自动生效。{C_OFF}")
+    if os.name == "nt":
+        say(f'{C_DIM}当前 PowerShell 窗口立即生效： '
+            f'$env:CLAUDE_GATEWAY_KEY = "{key}"{C_OFF}')
+        say(f"{C_DIM}重开终端或重启 WorkBuddy 后自动生效。{C_OFF}")
+    else:
+        say(f'{C_DIM}当前终端立即生效： eval "$(python3 scripts/cg.py env --sh)"{C_OFF}')
+        say(f"{C_DIM}新开终端或重启 WorkBuddy 后自动生效。{C_OFF}")
     return 0
+
+
+def _bind_windows_user_env(key: str) -> bool:
+    r"""Persist into HKCU\Environment. setx first, PowerShell as the fallback."""
+    import subprocess
+
+    for cmd in (
+        ["setx", "CLAUDE_GATEWAY_KEY", key],
+        ["powershell", "-NoProfile", "-Command",
+         f'[Environment]::SetEnvironmentVariable("CLAUDE_GATEWAY_KEY","{key}","User")'],
+    ):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+            if r.returncode == 0:
+                return True
+        except Exception:  # noqa: BLE001
+            continue
+    return False
 
 
 def cmd_unbind(args) -> int:
     removed = False
-    for name in (".zshenv", ".bashrc", ".profile", ".zprofile", ".bash_profile"):
-        removed = _remove_block(Path.home() / name) or removed
-    if os.name == "nt":
+    if os.name != "nt":
+        for name in (".zshenv", ".bashrc", ".profile", ".zprofile", ".bash_profile"):
+            removed = _remove_block(Path.home() / name) or removed
+    else:
         import subprocess
-        subprocess.run(["reg", "delete", "HKCU\\Environment", "/v",
-                        "CLAUDE_GATEWAY_KEY", "/f"], check=False, capture_output=True)
-        removed = True
+        for cmd in (
+            ["reg", "delete", "HKCU\\Environment", "/v", "CLAUDE_GATEWAY_KEY", "/f"],
+            ["powershell", "-NoProfile", "-Command",
+             '[Environment]::SetEnvironmentVariable("CLAUDE_GATEWAY_KEY",$null,"User")'],
+        ):
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+                if r.returncode == 0:
+                    removed = True
+                    break
+            except Exception:  # noqa: BLE001
+                continue
     os.environ.pop("CLAUDE_GATEWAY_KEY", None)
     say("已解除绑定，之后所有调用都会被拒绝。" if removed else "本来就没有绑定。")
     return 0
@@ -861,7 +922,9 @@ def cmd_env(args) -> int:
     if not key:
         say("没有可用的 Key，先执行 cg bind cgw_live_xxx", err=True)
         return 5
-    if args.sh:
+    if getattr(args, "ps", False):
+        print(f'$env:CLAUDE_GATEWAY_KEY = "{key}"')
+    elif args.sh:
         print(f"export CLAUDE_GATEWAY_KEY='{key}'")
     else:
         print(cfgmod.mask(key))
@@ -972,7 +1035,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_unbind)
 
     sp = sub.add_parser("env", help="输出当前 Key 的环境变量语句")
-    sp.add_argument("--sh", action="store_true")
+    sp.add_argument("--sh", action="store_true", help="输出 bash/zsh 的 export 语句")
+    sp.add_argument("--ps", action="store_true", help="输出 PowerShell 的赋值语句")
     sp.set_defaults(func=cmd_env)
 
     for name in ("set-key", "set-token"):   # 兼容旧写法，等价于 bind

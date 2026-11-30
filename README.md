@@ -8,19 +8,33 @@
 
 ### 一条命令（推荐）
 
-把下面这行的 `cgw_live_xxx` 换成管理员给你的 Key，整行发给同事，粘进终端回车即可：
+**macOS / Linux** —— 打开「终端」，把 `cgw_live_xxx` 换成管理员给你的 Key：
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/hanjl7/claude-gateway/main/install.sh) cgw_live_xxx
 ```
 
-脚本会：装到 `~/.workbuddy/skills/claude-gateway` → 写入 Key → 自检 → 打印结果。
+**Windows** —— 打开 PowerShell（开始菜单搜 PowerShell），同一条思路：
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/hanjl7/claude-gateway/main/install.ps1))) -Key cgw_live_xxx
+```
+
+不想碰命令行的 Windows 用户：把 `install.cmd` 和 Key 一起给他，双击运行、把 Key 填在第一行参数里即可。
+
+两个脚本做的事一样：装到 `~/.workbuddy/skills/claude-gateway` → 写入 Key → 自检 → 打印结果。
 不需要装 git（没有就自动下压缩包），不需要会命令行。
 
 ### 已经装过，想更新
 
 ```bash
+# macOS / Linux
 bash <(curl -fsSL https://raw.githubusercontent.com/hanjl7/claude-gateway/main/install.sh)
+```
+
+```powershell
+# Windows
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/hanjl7/claude-gateway/main/install.ps1)))
 ```
 
 不带 Key 参数就只更新代码，不动你已有的 Key。
@@ -43,11 +57,24 @@ cg env                   # 查看当前绑的是哪一把（打码）
 cg unbind                # 解绑（之后所有调用都会被拒绝）
 ```
 
-绑定结果写在你 shell 的配置文件里（zsh 是 `~/.zshenv`），所以**重开终端或重启 WorkBuddy 后生效**。
-要立即在当前终端生效：
+绑定结果写在哪里，取决于系统：
+
+| 系统 | 写到哪里 | 何时生效 |
+| --- | --- | --- |
+| macOS / Linux (zsh) | `~/.zshenv` | 重开终端 / 重启 WorkBuddy |
+| macOS / Linux (bash) | `~/.bashrc` | 重开终端 / 重启 WorkBuddy |
+| Windows | 用户环境变量（注册表 `HKCU\Environment`） | 新开的终端 / 重启 WorkBuddy |
+
+想立刻在当前窗口生效：
 
 ```bash
+# macOS / Linux
 eval "$(python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py env --sh)"
+```
+
+```powershell
+# Windows
+iex (& "$env:USERPROFILE\.workbuddy\binaries\python\current\python.exe" "$env:USERPROFILE\.workbuddy\skills\claude-gateway\scripts\cg.py" env --ps)
 ```
 
 ## 怎么用
@@ -119,6 +146,7 @@ claude-gateway/
 ├── assets/gw.crt                网关证书（固定校验用）
 ├── scripts/cg.py                命令行入口
 ├── scripts/{router,context,transport,llm,sessions,cfg}.py
+├── install.sh / install.ps1     安装脚本（mac / windows）
 ├── references/                  路由规则、上下文方案、协议、管理员手册
 └── tests/                       离线测试（mock 网关，14 项）
 ```
