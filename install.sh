@@ -42,12 +42,11 @@ else
 fi
 
 if [ -n "$KEY" ]; then
-  printf '%s' "$KEY" > "$DEST/assets/gateway.key"
-  chmod 600 "$DEST/assets/gateway.key"
-  say "→ 已写入访问 Key"
-elif [ ! -s "$DEST/assets/gateway.key" ]; then
-  say "! 还没有访问 Key：向管理员要一个 cgw_live_...，然后执行"
-  say "    python3 $DEST/scripts/cg.py set-key cgw_live_xxx"
+  say "→ 绑定访问 Key 到环境变量"
+  python3 "$DEST/scripts/cg.py" bind "$KEY" || die "Key 绑定失败，见上面的提示"
+elif ! python3 "$DEST/scripts/cg.py" env >/dev/null 2>&1; then
+  say "! 还没有绑定 Key：向管理员要一个 cgw_live_...，然后执行"
+  say "    python3 $DEST/scripts/cg.py bind cgw_live_xxx"
 fi
 
 say "→ 自检"

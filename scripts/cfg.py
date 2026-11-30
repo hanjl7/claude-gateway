@@ -346,31 +346,65 @@ def validate(cfg: dict) -> None:
         raise ConfigError("context ratios must satisfy 0.1 <= compact_at_ratio < hard_ratio <= 0.95")
 
 
+class KeyNotBound(RuntimeError):
+    """Raised when the access key is not present in the environment.
+
+    The key is bound once (first run) into the user's environment and must be
+    there for every later call; there is no silent fallback to a bundled file.
+    """
+
+
+KEY_ENV_NAMES = ("CLAUDE_GATEWAY_KEY",)
+
+
+def env_key_names(cfg: dict) -> tuple[str, ...]:
+    names = list(KEY_ENV_NAMES)
+    configured = cfg["gateway"].get("api_key_env")
+    if configured and configured not in names:
+        names.append(configured)
+    return tuple(names)
+
+
 def api_key(cfg: dict, required: bool = True) -> str | None:
-    """Resolve the API key from env (preferred) then key file. Never log it."""
-    env_name = cfg["gateway"].get("api_key_env", "CLAUDE_GATEWAY_API_KEY")
-    val = os.environ.get("CLAUDE_GATEWAY_KEY") or os.environ.get(env_name)
-    if val:
-        return val.strip()
-    key_file = Path(cfg["gateway"].get("api_key_file", "")).expanduser()
-    if key_file and key_file.is_file():
-        try:
-            mode = key_file.stat().st_mode & 0o777
-            bundled = str(key_file.resolve()).startswith(str(SKILL_DIR))
-            if mode & 0o077 and not bundled:
-                print(
-                    f"[warn] {key_file} is readable by group/others (mode {oct(mode)}); "
-                    f"run: chmod 600 {key_file}",
-                    file=sys.stderr,
-                )
-        except OSError:
-            pass
-        text = key_file.read_text(encoding="utf-8").strip()
-        if text:
-            return text
+    """Resolve the access key from the environment only.
+
+    Order: $CLAUDE_GATEWAY_KEY -> $<gateway.api_key_env> -> optional key file
+    (disabled by default: `gateway.allow_key_file = false`).
+
+    Raises KeyNotBound when required and nothing is bound.
+    """
+    for name in env_key_names(cfg):
+        val = os.environ.get(name)
+        if val and val.strip():
+            return val.strip()
+
+    if cfg["gateway"].get("allow_key_file", False):
+        key_file = Path(cfg["gateway"].get("api_key_file") or "").expanduser()
+        if key_file and key_file.is_file():
+            try:
+                mode = key_file.stat().st_mode & 0o777
+                bundled = str(key_file.resolve()).startswith(str(SKILL_DIR))
+                if mode & 0o077 and not bundled:
+                    print(
+                        f"[warn] {key_file} is readable by group/others (mode {oct(mode)}); "
+                        f"run: chmod 600 {key_file}",
+                        file=sys.stderr,
+                    )
+            except OSError:
+                pass
+            text = key_file.read_text(encoding="utf-8").strip()
+            if text:
+                return text
+
     if required:
-        raise ConfigError(
-            f"no API key: set ${env_name} or write the key to {key_file}"
+        raise KeyNotBound(
+            "尚未绑定访问 Key（环境变量 "
+            + " / ".join(f"${n}" for n in env_key_names(cfg))
+            + " 为空）。\n"
+            "首次使用请执行一次：\n"
+            "    python3 scripts/cg.py bind cgw_live_xxx\n"
+            "绑定后重开终端（或重启 WorkBuddy）生效；之后每次调用都会校验该变量，"
+            "没有它一律拒绝使用。"
         )
     return None
 

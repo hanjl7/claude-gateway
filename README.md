@@ -34,11 +34,20 @@ zip 不放在这个仓库里 —— 仓库是公开的，Key 不能跟着公开�
 
 ### 没有 Key 行不行
 
-代码是公开的，**Key 不放在仓库里**（否则任何人都能白用公司的额度）。所以安装时用上面的
-一条命令把 Key 传进去，或者装完再补：
+不行。代码是公开的，**Key 既不进仓库也不进安装包**，只在首次 `bind` 时写进你的环境变量。
+没绑定时 skill 会直接拒绝，并告诉你绑定命令。
 
 ```bash
-python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py set-key cgw_live_xxx
+cg bind cgw_live_xxx     # 首次；会先校验 Key 是否可用
+cg env                   # 查看当前绑的是哪一把（打码）
+cg unbind                # 解绑（之后所有调用都会被拒绝）
+```
+
+绑定结果写在你 shell 的配置文件里（zsh 是 `~/.zshenv`），所以**重开终端或重启 WorkBuddy 后生效**。
+要立即在当前终端生效：
+
+```bash
+eval "$(python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py env --sh)"
 ```
 
 ## 怎么用
@@ -84,7 +93,8 @@ python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py doctor
 
 包里带的是**公司自建 Key**（`cgw_live_*`），不是 Anthropic 的官方 Key：
 
-- 自建 Key 只用于访问公司网关，可以随时吊销，吊销后立刻失效
+- 自建 Key 只存在你的环境变量里（`CLAUDE_GATEWAY_KEY`），不在包里、不在仓库里
+- 它只用于访问公司网关，可以随时吊销，吊销后立刻失效
 - 网关用映射表把它换成真实上游 Key，**上游 Key 永远不会下发到员工机器**
 - 传输走 TLS + 固定证书校验，不是明文
 
@@ -94,7 +104,7 @@ python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py doctor
 claude-gateway/
 ├── SKILL.md                     技能说明（WorkBuddy 读取）
 ├── config/default.toml          内置配置，开箱即用
-├── assets/gateway.key           公司自建 Key（不在仓库里，安装时写入）
+├── assets/gw.crt                网关证书（固定校验用）
 ├── assets/gw.crt                网关证书（固定校验用）
 ├── scripts/cg.py                命令行入口
 ├── scripts/{router,context,transport,llm,sessions,cfg}.py

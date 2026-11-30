@@ -138,13 +138,16 @@ def cmd_doctor(args) -> int:
     say(f"数据目录    {cfg['_meta']['state_home']}")
 
     key = cfgmod.api_key(cfg, required=False)
+    names = cfgmod.env_key_names(cfg)
     if key:
         label = "自建 Key" if key.startswith("cgw_") else "API Key"
-        say(f"{label:<11} {C_OK}已配置{C_OFF} {cfgmod.mask(key)}")
+        src = next((n for n in names if os.environ.get(n)), "环境变量")
+        say(f"{label:<11} {C_OK}已绑定{C_OFF} {cfgmod.mask(key)}  ${src}")
     else:
         ok_all = False
-        say(f"自建 Key    {C_BAD}缺失{C_OFF} -> 设置 CLAUDE_GATEWAY_KEY "
-            f"或写入 {cfg['gateway']['api_key_file']}")
+        say(f"绑定状态    {C_BAD}未绑定{C_OFF} —— 没有 Key 一律拒绝使用")
+        say("            首次使用执行一次：cg bind cgw_live_xxx")
+        say("            绑定后重开终端或重启 WorkBuddy")
 
     base = cfg["gateway"]["base_url"]
     label = "网关直连"
@@ -668,21 +671,133 @@ def cmd_tunnel(args) -> int:
     return 0
 
 
-def cmd_set_token(args) -> int:
-    cfg = cfgmod.load_config(args.config)
-    path = Path(cfg["gateway"]["api_key_file"]).expanduser()
-    token = args.token.strip()
-    if len(token) < 16:
-        say("Key 太短（至少 16 个字符）", err=True)
+RC_BEGIN = "# >>> claude-gateway key >>>"
+RC_END = "# <<< claude-gateway key <<<"
+
+
+def _rc_target() -> Path:
+    home = Path.home()
+    shell = os.environ.get("SHELL", "")
+    if shell.endswith("zsh"):
+        return home / ".zshenv"          # zsh reads this for *every* invocation
+    if shell.endswith("bash"):
+        return home / ".bashrc"
+    return home / ".profile"
+
+
+def _upsert_block(path: Path, key: str) -> None:
+    block = f"{RC_BEGIN}\nexport CLAUDE_GATEWAY_KEY='{key}'\n{RC_END}\n"
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    if RC_BEGIN in text and RC_END in text:
+        head, _, rest = text.partition(RC_BEGIN)
+        _, _, tail = rest.partition(RC_END)
+        text = head + block + tail.lstrip("\n")
+    else:
+        text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + block
+    path.write_text(text, encoding="utf-8")
+
+
+def _remove_block(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    text = path.read_text(encoding="utf-8")
+    if RC_BEGIN not in text:
+        return False
+    head, _, rest = text.partition(RC_BEGIN)
+    _, _, tail = rest.partition(RC_END)
+    path.write_text((head.rstrip("\n") + "\n" + tail.lstrip("\n")).rstrip("\n") + "\n",
+                    encoding="utf-8")
+    return True
+
+
+def _read_block(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8")
+    if RC_BEGIN not in text:
+        return None
+    seg = text.split(RC_BEGIN, 1)[1].split(RC_END, 1)[0]
+    for line in seg.splitlines():
+        line = line.strip()
+        if line.startswith("export "):
+            val = line.split("=", 1)[1].strip().strip("'\"")
+            return val or None
+    return None
+
+
+def cmd_bind(args) -> int:
+    """首次使用：校验 Key 后写入环境变量，之后每次调用都校验这个变量。"""
+    cfg = cfgmod.load_config(getattr(args, "config", None))
+    key = args.key.strip()
+
+    if len(key) < 16:
+        say("Key 太短（至少 16 个字符）。向管理员要一个 cgw_live_... 开头的。", err=True)
         return 2
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(token, encoding="utf-8")
+
+    say("→ 校验 Key 是否可用…")
+    base = cfg["gateway"]["base_url"]
     try:
-        path.chmod(0o600)
-    except OSError:
-        pass
-    say(f"自建 Key 已更新：{path}（{cfgmod.mask(token)}）")
-    return cmd_doctor(args)
+        probe_result = transport.probe(base, {**cfg, "gateway": {**cfg["gateway"],
+                                                               "_skip_cache": True}})
+        client = transport.Client(cfg, base, key)
+        models = client.list_models()
+        say(f"  {C_OK}可用{C_OFF} {len(models)} 个模型")
+    except transport.AuthError:
+        say(f"  {C_BAD}被网关拒绝{C_OFF}：Key 无效或已吊销", err=True)
+        return 4
+    except Exception as exc:  # noqa: BLE001
+        say(f"  {C_BAD}校验失败{C_OFF}：{type(exc).__name__}: {exc}", err=True)
+        say("  网络问题可以先绑定，稍后再用 doctor 复查；Key 无效则必须换。", err=True)
+
+    if os.name == "nt":
+        import subprocess
+        subprocess.run(["setx", "CLAUDE_GATEWAY_KEY", key], check=False,
+                       capture_output=True, text=True)
+        say(f"→ 已写入用户环境变量（setx）。{C_WARN}需要重开终端/重启 WorkBuddy{C_OFF}")
+    else:
+        rc = _rc_target()
+        _upsert_block(rc, key)
+        say(f"→ 已写入环境变量配置：{rc}")
+    os.environ["CLAUDE_GATEWAY_KEY"] = key
+
+    say("")
+    say(f"{C_OK}绑定完成{C_OFF}。Key 只存在环境变量里（{cfgmod.mask(key)}），skill 包里不再携带。")
+    say(f"{C_DIM}当前终端立即生效： eval \"$(python3 scripts/cg.py env --sh)\"{C_OFF}")
+    say(f"{C_DIM}新开终端或重启 WorkBuddy 后自动生效。{C_OFF}")
+    return 0
+
+
+def cmd_unbind(args) -> int:
+    removed = False
+    for name in (".zshenv", ".bashrc", ".profile", ".zprofile", ".bash_profile"):
+        removed = _remove_block(Path.home() / name) or removed
+    if os.name == "nt":
+        import subprocess
+        subprocess.run(["reg", "delete", "HKCU\\Environment", "/v",
+                        "CLAUDE_GATEWAY_KEY", "/f"], check=False, capture_output=True)
+        removed = True
+    os.environ.pop("CLAUDE_GATEWAY_KEY", None)
+    say("已解除绑定，之后所有调用都会被拒绝。" if removed else "本来就没有绑定。")
+    return 0
+
+
+def cmd_env(args) -> int:
+    """打印 export 语句，供当前 shell 立即加载（不是绕过校验，只是加载变量）。"""
+    cfg = cfgmod.load_config(getattr(args, "config", None))
+    key = cfgmod.api_key(cfg, required=False)
+    if not key:
+        for name in (".zshenv", ".bashrc", ".profile"):
+            key = _read_block(Path.home() / name)
+            if key:
+                break
+    if not key:
+        say("没有可用的 Key，先执行 cg bind cgw_live_xxx", err=True)
+        return 5
+    if args.sh:
+        print(f"export CLAUDE_GATEWAY_KEY='{key}'")
+    else:
+        print(cfgmod.mask(key))
+    return 0
 
 
 def cmd_config(args) -> int:
@@ -780,10 +895,21 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--force", action="store_true")
     sp.set_defaults(func=cmd_tunnel)
 
-    for name in ("set-key", "set-token"):
-        sp = sub.add_parser(name, help="更新公司自建 Key")
-        sp.add_argument("token", help="cgw_live_... 形式的自建 Key")
-        sp.set_defaults(func=cmd_set_token)
+    sp = sub.add_parser("bind", help="首次使用：校验并写入环境变量")
+    sp.add_argument("key")
+    sp.set_defaults(func=cmd_bind)
+
+    sp = sub.add_parser("unbind", help="解除绑定并清除环境变量")
+    sp.set_defaults(func=cmd_unbind)
+
+    sp = sub.add_parser("env", help="输出当前 Key 的环境变量语句")
+    sp.add_argument("--sh", action="store_true")
+    sp.set_defaults(func=cmd_env)
+
+    for name in ("set-key", "set-token"):   # 兼容旧写法，等价于 bind
+        sp = sub.add_parser(name, help="等价于 bind：更新并写入环境变量")
+        sp.add_argument("key", help="cgw_live_... 形式的自建 Key")
+        sp.set_defaults(func=cmd_bind)
 
     sp = sub.add_parser("config", help="查看生效配置")
     sp.add_argument("action", choices=["show", "path"], nargs="?", default="show")
@@ -797,6 +923,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.func(args)
+    except cfgmod.KeyNotBound as exc:
+        say(str(exc), err=True)
+        return 5
     except cfgmod.ConfigError as exc:
         say(f"配置问题：{exc}", err=True)
         return 2
