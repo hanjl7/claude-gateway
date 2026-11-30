@@ -26,6 +26,43 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+
+def _ensure_python() -> None:
+    """tomllib needs 3.11+. Login shells sometimes resolve an older python3,
+    so hop to a newer interpreter (prefer WorkBuddy's bundled one)."""
+    if sys.version_info >= (3, 11):
+        return
+    import glob
+    import shutil
+    import subprocess
+
+    home = Path.home()
+    cands = sorted(glob.glob(str(home / ".workbuddy/binaries/python/versions/*/bin/python3")),
+                   reverse=True)
+    cands += [str(home / ".workbuddy/binaries/python/current/bin/python3")]
+    cands += ["python3.13", "python3.12", "python3.11"]
+    for cand in cands:
+        exe = cand if os.path.sep in cand else shutil.which(cand)
+        if not exe or not os.path.isfile(exe) or os.path.realpath(exe) == os.path.realpath(sys.executable):
+            continue
+        try:
+            ver = subprocess.run(
+                [exe, "-c", "import sys;print(sys.version_info[0]*100+sys.version_info[1])"],
+                capture_output=True, text=True, timeout=10).stdout.strip()
+        except Exception:
+            continue
+        if ver.isdigit() and int(ver) >= 311:
+            os.execv(exe, [exe, os.path.abspath(__file__), *sys.argv[1:]])
+    sys.stderr.write(
+        f"需要 Python 3.11+，当前是 {sys.version.split()[0]}。\n"
+        "WorkBuddy 自带 3.13，可直接用它的解释器：\n"
+        "  ~/.workbuddy/binaries/python/versions/*/bin/python3 scripts/cg.py ...\n")
+    sys.exit(2)
+
+
+
+_ensure_python()
+
 import cfg as cfgmod
 import context as ctxmod
 import llm
