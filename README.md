@@ -147,7 +147,7 @@ claude-gateway/
 ├── scripts/cg.py                命令行入口
 ├── scripts/{router,context,transport,llm,sessions,cfg}.py
 ├── install.sh / install.ps1     安装脚本（mac / windows）
-├── references/                  路由规则、上下文方案、协议、管理员手册
+├── references/                  配置项、路由规则、上下文方案
 └── tests/                       离线测试（mock 网关，14 项）
 ```
 
@@ -157,13 +157,12 @@ claude-gateway/
 cd ~/.workbuddy/skills/claude-gateway && python3 tests/test_flow.py
 ```
 
-## 给管理员
+## 给维护者
 
-网关部署、Key 发放与吊销、按 key 的用量日志、限流参数，见
-[references/admin.md](references/admin.md)。
+这个仓库只放**用户装的东西**。网关部署、Key 发放与吊销、限流、审计日志、协议细节
+在另一个私有仓库 `claude-gateway-ops` 里，不随这个包分发。
 
-要点：上游 Anthropic Key 只存在于服务器 `/etc/nginx/conf.d/claude-keys.conf`（600），
-**不要**把它提交到任何仓库。
+要做的只有两件：发 zip、发 Key。
 
 ## 许可
 

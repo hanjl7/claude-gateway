@@ -1,6 +1,6 @@
 # 员工默认配置 —— skill 自带，用户无需设置任何东西
 # 这里发的是公司自建 Key（cgw_live_*），不是 Anthropic 的 Key。
-# 网关用映射表把它换成真实上游 Key，所以员工机器上永远拿不到上游密钥。
+# 服务端会把它换成真正的上游凭证，所以本机不需要、也拿不到上游密钥。
 
 [gateway]
 base_url = "https://104.233.200.184:7771"
@@ -14,7 +14,7 @@ connect_timeout_s = 10
 max_retries = 3
 
 [transport]
-mode = "direct"                                  # 公网直达，无需 SSH
+mode = "direct"
 
 [models]
 default = "fable"

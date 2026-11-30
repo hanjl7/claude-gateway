@@ -83,7 +83,7 @@
 ├── api_key                         0600
 ├── config.toml
 ├── active.json                     当前会话指针
-├── tunnel.json / tunnel.log        SSH 隧道
+├── models.json                    模型列表缓存（resolve=latest 时）
 └── sessions/<id>/
     ├── session.json                可变状态：模型、用量、状态卡、父/子、切换计数
     ├── transcript.jsonl            只追加的完整记录
