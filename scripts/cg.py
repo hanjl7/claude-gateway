@@ -253,11 +253,13 @@ def cmd_doctor(args) -> int:
         say(f"传输安全    {C_WARN}明文 HTTP{C_OFF}（仅本机回环可接受）")
     say(f"默认模型    {cfg['models']['default']}  "
         f"(当前策略 {cfg['routing']['strategy']})")
-    if cfg["models"].get("resolve", "latest") == "latest":
-        pairs = [f"{a}->{cfgmod.model_ref(cfg, a)}"
-                 for a in cfg["models"]["registry"]]
+    policy = cfg["models"].get("resolve", "pinned")
+    pairs = [f"{a}->{cfgmod.model_ref(cfg, a)}" for a in cfg["models"]["registry"]]
+    if policy == "latest":
         src = "网关最新" if any(cfgmod.resolved(a) for a in cfg["models"]["registry"]) else "内置兜底"
-        say(f"模型解析    {C_OK}{src}{C_OFF} " + "  ".join(pairs))
+    else:
+        src = "固定版本"
+    say(f"模型解析    {C_OK}{src}{C_OFF} " + "  ".join(pairs))
 
     if key and p["ok"]:
         try:

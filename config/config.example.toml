@@ -68,7 +68,7 @@ main = "fable"                     # per_subconversation 下主对话固定用�
 send = "id"                        # 原生 API 只认完整 ID；网关若支持别名可改回 alias
 # latest: 每次按网关模型列表解析该档最新版本（推荐，模型升级不用换包）
 # pinned: 固定用下面 registry 里的 id（排查问题时用）
-resolve = "latest"
+resolve = "pinned"
 resolve_ttl_s = 43200
 fallback_chain = ["fable", "sonnet", "haiku"]
 

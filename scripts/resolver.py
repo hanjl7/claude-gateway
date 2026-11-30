@@ -99,7 +99,7 @@ def apply(models: list[dict], cfg: dict) -> dict:
 
 def refresh(cfg: dict, backend, *, force: bool = False, log=None) -> dict:
     """Populate cfg overrides from the live catalogue. Never raises."""
-    if cfg["models"].get("resolve", "latest") != "latest":
+    if cfg["models"].get("resolve", "pinned") != "latest":
         return {}
     ttl = int(cfg["models"].get("resolve_ttl_s", 43_200))
 

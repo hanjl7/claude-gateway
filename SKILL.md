@@ -96,14 +96,23 @@ python3 scripts/cg.py chat
 
 完整自检：`python3 scripts/cg.py doctor`。
 
-## 模型名是逻辑名，不是版本号
+## 模型版本：现在是固定的
 
-`fable / sonnet / opus / haiku` 只是逻辑档位。每次运行会问网关"这一条线现在最新是哪个版本"，
-缓存 12 小时（`models.resolve_ttl_s`）。所以 Anthropic 发布 5.3、5.4 时，
-**用户不需要更新 skill**，下次调用自动用上；旧版本下线也只是解析结果变了，不会报错。
+`fable / sonnet / opus / haiku` 是逻辑档位，但**当前默认锁定到具体版本**：
 
-想锁死版本（排查问题用）：`models.resolve = "pinned"`，此时用 `registry.<alias>.id`。
-查看当前解析：`cg models`（标注 `在线` = 来自网关，`内置` = 仅本地）。
+```
+fable  -> claude-fable-5-2
+sonnet -> claude-sonnet-5-5
+opus   -> claude-opus-5-5
+haiku  -> claude-haiku-5-5
+```
+
+`models.resolve = "pinned"`。要换版本就改一次 `registry.<alias>.id` 并重新打包；
+旧的包会一直用旧版本，不会被上游更新打乱。
+
+**想要"自动跟随网关最新"**（模型升级不用换包）：把 `models.resolve` 改成 `"latest"`，
+之后每次运行会按网关模型列表里 `line` 分组取最新，缓存 12 小时。代码已经就位，不用改代码。
+查看当前生效：`cg models`（`固定版本` / `网关最新`）。
 
 ## 技术细节（按需查阅，不要让用户看）
 

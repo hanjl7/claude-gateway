@@ -20,8 +20,8 @@ mode = "direct"                                  # 公网直达，无需 SSH
 default = "fable"
 main = "fable"
 send = "id"
-# 模型版本不写死：按网关返回的模型列表取该档最新的
-resolve = "latest"
+# 模型版本：先固定（pinned）。想改成"自动跟随网关最新"，把下面这行改成 "latest"
+resolve = "pinned"
 resolve_ttl_s = 43200
 fallback_chain = ["fable", "sonnet", "haiku"]
 

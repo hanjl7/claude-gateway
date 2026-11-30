@@ -255,6 +255,7 @@ class TestModelResolution(unittest.TestCase):
 
     def test_apply_rewrites_refs(self):
         import resolver, cfg as cfgmod
+        self.cfg["models"]["resolve"] = "latest"
         resolver.apply([{"id": "claude-fable-9-9", "line": "fable",
                          "created_at": "2028-01-01T00:00:00Z",
                          "max_input_tokens": 2_000_000}], self.cfg)

@@ -75,7 +75,7 @@ python3 scripts/cg.py chat          # 连续追问
 | 架构设计、复杂推理 | 升到 opus + 高强度思考 |
 | 对话变长 | 上下文到 55% 自动压缩，对话不会突然失忆 |
 | 某个模型不可用 | 自动换备用模型，不报错给你 |
-| Anthropic 发了新版本 | 自动用上最新版，**你不需要更新这个 skill** |
+| Anthropic 发了新版本 | 由维护者统一升级，用户无感 |
 
 ## 出问题怎么办
 
@@ -92,12 +92,11 @@ python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py doctor
 
 ## 模型版本
 
-`fable / sonnet / opus / haiku` 是逻辑档位，不是版本号。每次运行会向网关确认
-"这一档现在最新是哪个版本"并缓存 12 小时，所以模型升级（5.2 → 5.3）对你透明，
-不用重新安装。
+`fable / sonnet / opus / haiku` 是逻辑档位，当前**固定到具体版本**（fable → `claude-fable-5-2`）。
+版本由维护者统一调整，用户不用管；要切换成"自动跟随最新"，改配置里一行即可。
 
 ```bash
-python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py models   # 看当前解析到什么
+python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py models   # 看当前用的是哪一版
 ```
 
 ## 关于 Key
