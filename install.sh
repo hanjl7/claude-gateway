@@ -44,6 +44,8 @@ fi
 if [ -n "$KEY" ]; then
   say "→ 绑定访问 Key 到环境变量"
   python3 "$DEST/scripts/cg.py" bind "$KEY" || die "Key 绑定失败，见上面的提示"
+  # bind 写的是 shell 配置，当前进程仍需显式导出才能立刻自检
+  export CLAUDE_GATEWAY_KEY="$KEY"
 elif ! python3 "$DEST/scripts/cg.py" env >/dev/null 2>&1; then
   say "! 还没有绑定 Key：向管理员要一个 cgw_live_...，然后执行"
   say "    python3 $DEST/scripts/cg.py bind cgw_live_xxx"

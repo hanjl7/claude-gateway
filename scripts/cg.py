@@ -170,7 +170,7 @@ def cmd_doctor(args) -> int:
         say(f"            原因：{p['reason']} — {p.get('detail','')}")
         if p["reason"].startswith("html_"):
             say("            网关返回了 HTML 错误页。多半是访问令牌失效，或地址不对。")
-            say("            换新令牌：cg set-token <新令牌>；或联系管理员。")
+            say("            换一把：cg bind cgw_live_xxx；或联系管理员。")
         elif p["reason"] == "web_spa":
             say("            这是网页应用而不是 API。请向管理员确认正确的 API 域名/路径，")
             say("            或在配置里把 gateway.base_url 改成真正的网关地址。")
