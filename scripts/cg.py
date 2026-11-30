@@ -236,6 +236,13 @@ def cmd_doctor(args) -> int:
     except Exception as exc:  # noqa: BLE001
         say(f"运行后端    {C_BAD}{exc}{C_OFF}")
 
+    if key and p.get("ok"):
+        try:
+            resolver.refresh(cfg, llm.make_backend(cfg, base, key, log=lambda m: None),
+                             log=lambda m: say(m, dim=True))
+        except Exception:  # noqa: BLE001  keep the report going
+            pass
+
     g = cfg["gateway"]
     if g.get("tls_ca_file"):
         say(f"传输安全    {C_OK}固定证书{C_OFF} {Path(g['tls_ca_file']).name}"
@@ -246,6 +253,11 @@ def cmd_doctor(args) -> int:
         say(f"传输安全    {C_WARN}明文 HTTP{C_OFF}（仅本机回环可接受）")
     say(f"默认模型    {cfg['models']['default']}  "
         f"(当前策略 {cfg['routing']['strategy']})")
+    if cfg["models"].get("resolve", "latest") == "latest":
+        pairs = [f"{a}->{cfgmod.model_ref(cfg, a)}"
+                 for a in cfg["models"]["registry"]]
+        src = "网关最新" if any(cfgmod.resolved(a) for a in cfg["models"]["registry"]) else "内置兜底"
+        say(f"模型解析    {C_OK}{src}{C_OFF} " + "  ".join(pairs))
 
     if key and p["ok"]:
         try:
