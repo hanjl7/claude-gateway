@@ -9,7 +9,9 @@
 #   5. 环境变量：CLAUDE_GATEWAY_BASE_URL / _STRATEGY / _MODEL / _TRANSPORT /
 #                _TUNNEL_PORT / ANTHROPIC_BASE_URL
 #
-# 密钥只从环境变量或 api_key_file 读取，不要写在这个文件里。
+# 正常用法：Key 由管理员单独发，用 `cg bind` 写进环境变量 CLAUDE_GATEWAY_KEY。
+# 下面 api_key_file 只是运维兜底开关（allow_key_file=true 才生效），默认关闭，
+# 也绝不要把真实 Key 写进这个文件。
 # =============================================================================
 
 [gateway]
