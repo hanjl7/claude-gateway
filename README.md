@@ -52,9 +52,9 @@ zip 不放在这个仓库里 —— 仓库是公开的，Key 不能跟着公开�
 没绑定时 skill 会直接拒绝，并告诉你绑定命令。
 
 ```bash
-cg bind cgw_live_xxx     # 首次；会先校验 Key 是否可用
-cg env                   # 查看当前绑的是哪一把（打码）
-cg unbind                # 解绑（之后所有调用都会被拒绝）
+python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py bind cgw_live_xxx   # 首次；先校验再写入
+python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py env                 # 看当前绑的是哪一把（打码）
+python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py unbind              # 解绑（之后全部拒绝）
 ```
 
 绑定结果写在哪里，取决于系统：
@@ -112,7 +112,7 @@ python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py doctor
 
 | 提示 | 意思 | 怎么办 |
 | --- | --- | --- |
-| `自建 Key 缺失` | 包里的 Key 文件丢了 | 找管理员要 `cgw_live_...`，跑 `cg set-key <key>` |
+| `未绑定 / 退出码 5` | 这台电脑还没绑过 Key | 找管理员要 `cgw_live_...`，跑 `cg.py bind <key>` |
 | `401` / Key 失效 | Key 被吊销或换过 | 同上，换新 Key |
 | `connect` / 超时 | 公司网络挡了 7771 | 找 IT 放行，或换网络 |
 | `model ... not found` | 模型下线 | 已在 `fallback_chain` 里自动兜底，通常无需处理 |
@@ -141,14 +141,13 @@ python3 ~/.workbuddy/skills/claude-gateway/scripts/cg.py models   # 看当前用
 ```
 claude-gateway/
 ├── SKILL.md                     技能说明（WorkBuddy 读取）
-├── config/default.toml          内置配置，开箱即用
-├── assets/gw.crt                网关证书（固定校验用）
+├── config/default.toml          内置配置（网关地址、模型、压缩阈值）
 ├── assets/gw.crt                网关证书（固定校验用）
 ├── scripts/cg.py                命令行入口
-├── scripts/{router,context,transport,llm,sessions,cfg}.py
-├── install.sh / install.ps1     安装脚本（mac / windows）
+├── scripts/{cfg,transport,llm,router,resolver,context,sessions}.py
+├── install.sh / install.ps1     安装脚本（macOS·Linux / Windows）
 ├── references/                  配置项、路由规则、上下文方案
-└── tests/                       离线测试（mock 网关，14 项）
+└── tests/                       离线测试（mock 网关，22 项）
 ```
 
 跑测试：
