@@ -113,7 +113,14 @@ def probe(base_url: str, cfg: dict, timeout: float = 8.0) -> dict:
     import http.client
 
     ttl = float(cfg.get("transport", {}).get("probe_cache_s", 600))
-    key = base_url
+    # 绑 Key 之前与之后的结果不同，缓存键必须区分，否则 doctor 会一直说"未绑定"
+    token = ""
+    try:
+        import cfg as _cfg  # local import: transport must not depend on cfg at import time
+        token = _cfg.api_key(cfg, required=False) or ""
+    except Exception:
+        pass
+    key = f"{base_url}|{'key' if token else 'anon'}"
     cached = PROBE_CACHE.get(key)
     if cached and time.time() - cached[0] < ttl:
         return cached[1]
@@ -129,20 +136,25 @@ def probe(base_url: str, cfg: dict, timeout: float = 8.0) -> dict:
         else:
             conn = http.client.HTTPConnection(host, port, timeout=timeout)
         headers = {"accept": "application/json"}
-        try:
-            import cfg as _cfg  # local import: transport must not depend on cfg at import time
-            token = _cfg.api_key(cfg, required=False)
-            if token:
-                headers[cfg["gateway"].get("auth_header", "x-api-key")] = token
-        except Exception:
-            pass
+        if token:
+            headers[cfg["gateway"].get("auth_header", "x-api-key")] = token
         conn.request("GET", path, headers=headers)
         resp = conn.getresponse()
         body = resp.read(2000)
         ctype = (resp.getheader("content-type") or "").lower()
         text = body.decode("utf-8", "replace").strip()
         jsonish = "json" in ctype or text.startswith("{")
-        if jsonish:
+        # 401/403 只说明"要凭证"，不能说明网关坏了 —— 未绑定时这是正常回复
+        if resp.status in (401, 403):
+            result = {
+                "ok": False,
+                "reason": "auth_rejected" if token else "auth_required",
+                "status": resp.status,
+                "content_type": ctype,
+                "detail": "网关拒绝了这个请求：Key 无效或未携带"
+                          if token else "网关可达，但请求没有携带 Key",
+            }
+        elif jsonish:
             result = {"ok": True, "reason": "json_api", "status": resp.status,
                       "content_type": ctype, "detail": text[:200]}
         elif ("html" in ctype or text.lower().startswith("<!doctype html")) and resp.status >= 400:

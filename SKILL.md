@@ -1,7 +1,7 @@
 ---
 name: claude-gateway
-version: "2.0.0"
-description: 让 WorkBuddy 直接使用 Claude 模型（fable / sonnet / opus / haiku）。内置可用网关与访问令牌，用户无需安装任何开发工具、无需配置代理或 API Key；按问题难度自动选择模型与思考强度，长对话自动压缩。适用于用户说“用 Claude 写/分析/翻译/评审/总结”，或需要更强模型处理长文档、方案、合同的场景。
+version: "2.1.0"
+description: 让 WorkBuddy 直接使用 Claude 模型（fable / sonnet / opus / haiku）。内置可用网关，用户无需安装开发工具、无需配置代理或 API Key，只需首次粘贴一枚访问 Key；按问题难度自动选择模型与思考强度，长对话自动压缩。适用于用户说“用 Claude 写/分析/翻译/评审/总结”，或需要更强模型处理长文档、方案、合同的场景。
 agent_created: true
 license: MIT
 metadata:
@@ -9,7 +9,7 @@ metadata:
 display_name: "Claude 模型"
 display_name_en: "Claude Models"
 description_zh: "装了就能用：WorkBuddy 里直接调用 Claude，自动挑模型、自动省钱，用户不用配任何东西。"
-description_en: "Use Claude models inside WorkBuddy out of the box; no setup, no keys, automatic model routing."
+description_en: "Use Claude models inside WorkBuddy out of the box; paste one access key once, no proxy or config needed. Automatic model routing and context compaction."
 visibility: "private"
 ---
 
@@ -24,6 +24,8 @@ python3 scripts/cg.py ask "用户的原话或整理后的任务"
 ```
 
 就这样。**默认不要加任何参数。**
+
+> 下文出现的 `cg`，都是 `python3 scripts/cg.py` 的简写（在 skill 目录下执行）。
 
 > **Windows 用户**：机器上可能没有 `python3` 这个命令，把命令里的 `python3` 换成
 > `python` 或 `py -3`；如果都不行，用 WorkBuddy 自带的
@@ -61,7 +63,7 @@ eval "$(python3 scripts/cg.py env --sh)"          # macOS / Linux
 iex (python scripts\cg.py env --ps)               # Windows
 ```
 
-用户问"我的 Key 是什么/哪时候过期"：跑 `cg env`（打码显示）；要换 Key 就再 `cg bind cgw_live_新值`；要停用就 `cg unbind`。
+用户问"我的 Key 是什么/哪时候过期"：跑 `python3 scripts/cg.py env`（打码显示）；要换 Key 就再 `bind cgw_live_新值`；要停用就 `unbind`。
 
 ## 什么时候用
 
@@ -73,7 +75,7 @@ iex (python scripts\cg.py env --ps)               # Windows
 
 ## 你会得到什么
 
-- **默认模型 fable**（自动取网关里最新的 fable，现在是 5.2，以后升级无需更新 skill）；最难的活自动升到 opus + 高强度思考，最简单的活自动降到 haiku（又快又便宜）。
+- **默认模型 fable**（当前锁定 `claude-fable-5-2`，版本由维护者统一升级，用户不用管）；最难的活自动升到 opus + 高强度思考，最简单的活自动降到 haiku（又快又便宜）。
 - **跟着对话走**：同一个会话自动续接，不需要用户重复背景。
 - **长对话不会崩**：上下文到 55% 自动压成"状态卡"，原文仍留在本机。
 - **每条回答后面有开销提示**，但**不要展示给用户**——除非他问"这花了多少钱"。
@@ -107,7 +109,7 @@ python3 scripts/cg.py chat
 | --- | --- |
 | `401` / `403` | "我的 Key 失效了，换一个再用" → `cg bind cgw_live_xxx`，或找管理员要 |
 | 退出码 `5` / 未绑定 | "这台电脑还没绑定过 Key" → `cg bind cgw_live_xxx` 后重开终端 |
-| `dns` / `connect` / 超时 | "公司网络连不上模型服务，检查下网络或让 IT 放行 7771 端口" |
+| `dns` / `connect` / 超时 | "公司网络连不上模型服务，先确认网络/VPN 正常，仍不行让 IT 放行该地址的出站" |
 | 模型 404 | 自动降级到备用模型，只说一句"已自动换成可用模型" |
 
 完整自检：`python3 scripts/cg.py doctor`。
