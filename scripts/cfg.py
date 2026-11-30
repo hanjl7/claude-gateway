@@ -48,23 +48,9 @@ DEFAULTS: dict[str, Any] = {
         "send_temperature": False,
     },
     "transport": {
-        # direct: hit base_url as-is | tunnel: force SSH local forward | auto: probe then fall back
-        "mode": "tunnel",
+        # 公网直达；不需要代理或隧道
+        "mode": "direct",
         "probe_cache_s": 600,
-    },
-    "transport.tunnel": {
-        "host_alias": "proya-qa-old",
-        "host_name": "104.233.200.184",
-        "port": 52047,
-        "user": "proya-mail-ops",
-        "identity_file": "~/.ssh/id_rsa",
-        "remote_host": "127.0.0.1",
-        "remote_port": 7771,
-        "bind_host": "127.0.0.1",
-        "local_port": 7771,
-        "keepalive_s": 30,
-        "auto_start": True,
-        "connect_timeout_s": 15,
     },
     "backend": {
         # cli: drive the locally installed `claude` binary (native auto-compact,
@@ -203,12 +189,9 @@ ENV_OVERRIDES = {
     "CLAUDE_GATEWAY_STRATEGY": ("routing", "strategy"),
     "CLAUDE_GATEWAY_MODEL": ("models", "default"),
     "CLAUDE_GATEWAY_TRANSPORT": ("transport", "mode"),
-    "CLAUDE_GATEWAY_TUNNEL_PORT": ("transport.tunnel", "local_port"),
     "ANTHROPIC_BASE_URL": ("gateway", "base_url"),
 }
-ENV_INT_OVERRIDES = {
-    "CLAUDE_GATEWAY_TUNNEL_PORT": ("transport.tunnel", "local_port"),
-}
+ENV_INT_OVERRIDES: dict[str, tuple[str, str]] = {}
 
 
 class ConfigError(RuntimeError):
@@ -321,8 +304,8 @@ def validate(cfg: dict) -> None:
         )
 
     mode = cfg.get("transport", {}).get("mode")
-    if mode not in {"direct", "tunnel", "auto"}:
-        raise ConfigError(f"transport.mode must be direct|tunnel|auto, got {mode!r}")
+    if mode not in {"direct", "auto"}:
+        raise ConfigError(f"transport.mode must be direct|auto, got {mode!r}")
 
     backend = cfg.get("backend", {}).get("kind")
     if backend not in {"auto", "cli", "http"}:

@@ -155,7 +155,6 @@ def cmd_setup(args) -> int:
     cfg_path = home / "config.toml"
     cfg = cfgmod.load_config(args.config)
     base = args.base_url or cfg["gateway"]["base_url"]
-    mode = args.transport or cfg["transport"]["mode"]
     strategy = args.strategy or cfg["routing"]["strategy"]
 
     lines = [
@@ -215,18 +214,8 @@ def cmd_doctor(args) -> int:
         say("            绑定后重开终端或重启 WorkBuddy")
 
     base = cfg["gateway"]["base_url"]
-    label = "网关直连"
-    if cfg["transport"]["mode"] in ("tunnel", "auto"):
-        label = "网关连通"
-        try:
-            eff, diag = transport.resolve_endpoint(
-                cfg, log=lambda m: say(m, dim=True))
-            p = diag["attempts"][-1]
-            base = eff
-        except Exception as exc:  # noqa: BLE001
-            p = {"ok": False, "reason": "tunnel", "detail": str(exc)}
-    else:
-        p = transport.probe(base, cfg)
+    label = "网关连通"
+    p = transport.probe(base, cfg)
     if p["ok"]:
         say(f"{label}    {C_OK}可用{C_OFF} {base} ({p['reason']})")
     else:
@@ -240,13 +229,7 @@ def cmd_doctor(args) -> int:
             say("            这是网页应用而不是 API。请向管理员确认正确的 API 域名/路径，")
             say("            或在配置里把 gateway.base_url 改成真正的网关地址。")
         elif p["reason"] in ("dns", "connect"):
-            say("            网络不通。可尝试 transport.mode = \"tunnel\" 走内网跳板机。")
-
-    tcfg = cfg["transport"]
-    if tcfg["mode"] in ("tunnel", "auto"):
-        st = transport.Tunnel(cfg, log=lambda m: say(m, dim=True)).status()
-        flag = C_OK + "运行中" + C_OFF if st["alive"] else C_DIM + "未启动" + C_OFF
-        say(f"跳板隧道    {flag}  {st['forward']}  -> {st['configured_target']}")
+            say("            网络不通：检查本机能否访问该地址（防火墙/代理/VPN）。")
 
     try:
         kind = cfg["backend"]["kind"]
@@ -751,19 +734,6 @@ def cmd_compact(args) -> int:
     return 0
 
 
-def cmd_tunnel(args) -> int:
-    cfg = cfgmod.load_config(args.config)
-    t = transport.Tunnel(cfg, log=print)
-    if args.action == "start":
-        t.start(force=args.force)
-        return 0
-    if args.action == "stop":
-        t.stop()
-        return 0
-    print(json.dumps(t.status(), ensure_ascii=False, indent=2))
-    return 0
-
-
 RC_BEGIN = "# >>> claude-gateway key >>>"
 RC_END = "# <<< claude-gateway key <<<"
 
@@ -952,7 +922,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("setup", help="初始化配置与密钥")
     sp.add_argument("--base-url")
-    sp.add_argument("--transport", choices=["direct", "tunnel", "auto"])
     sp.add_argument("--strategy", choices=["per_turn", "per_subconversation", "fixed"])
     sp.add_argument("--key-stdin", action="store_true", help="从 stdin 读取 API Key")
     sp.add_argument("--force", action="store_true")
@@ -1021,11 +990,6 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--session")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(func=cmd_compact)
-
-    sp = sub.add_parser("tunnel", help="SSH 隧道")
-    sp.add_argument("action", choices=["start", "stop", "status"])
-    sp.add_argument("--force", action="store_true")
-    sp.set_defaults(func=cmd_tunnel)
 
     sp = sub.add_parser("bind", help="首次使用：校验并写入环境变量")
     sp.add_argument("key")

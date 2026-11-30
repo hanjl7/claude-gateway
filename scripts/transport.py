@@ -1,6 +1,4 @@
-"""Transport layer: HTTPS calls to an Anthropic-compatible gateway, plus an
-optional SSH local-forward tunnel for networks where the gateway is only
-reachable from an internal jump host.
+"""Transport layer: HTTPS calls to the Claude gateway.
 
 Design notes
 ------------
@@ -18,7 +16,6 @@ import json
 import os
 import socket
 import ssl
-import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -99,157 +96,6 @@ def port_open(host: str, port: int, timeout: float = 1.5) -> bool:
             return True
     except OSError:
         return False
-
-
-# --------------------------------------------------------------------------
-# SSH tunnel
-# --------------------------------------------------------------------------
-@dataclass
-class TunnelState:
-    pid: int
-    local_port: int
-    target: str
-    started_at: float
-    log_path: str
-
-    @property
-    def alive(self) -> bool:
-        try:
-            os.kill(self.pid, 0)
-            return True
-        except OSError:
-            return False
-
-
-class Tunnel:
-    """`ssh -N -L` supervisor with a pid file, health check and restart."""
-
-    def __init__(self, cfg: dict, log=print):
-        t = cfg["transport.tunnel"]
-        self.cfg = t
-        self.log = log
-        self.state_file = Path(cfg["_meta"]["state_home"]) / "tunnel.json"
-        self.local_port = int(t.get("local_port", 8787))
-        self.bind_host = t.get("bind_host", "127.0.0.1")
-        self.target = f"{t.get('remote_host')}:{t.get('remote_port', 443)}"
-
-    # -- state ------------------------------------------------------------
-    def read_state(self) -> TunnelState | None:
-        try:
-            data = json.loads(self.state_file.read_text(encoding="utf-8"))
-            return TunnelState(**data)
-        except (OSError, ValueError, TypeError):
-            return None
-
-    def _write_state(self, st: TunnelState) -> None:
-        self.state_file.parent.mkdir(parents=True, exist_ok=True)
-        self.state_file.write_text(json.dumps(st.__dict__, indent=2), encoding="utf-8")
-
-    # -- lifecycle --------------------------------------------------------
-    def running(self) -> TunnelState | None:
-        st = self.read_state()
-        if st and st.alive and port_open(self.bind_host, st.local_port):
-            return st
-        return None
-
-    def start(self, force: bool = False) -> TunnelState:
-        if not force:
-            st = self.running()
-            if st:
-                return st
-        self.stop(quiet=True)
-
-        cfg = self.cfg
-        ssh = [
-            "ssh",
-            "-N",
-            "-o", "BatchMode=yes",
-            "-o", "ExitOnForwardFailure=yes",
-            "-o", f"ServerAliveInterval={int(cfg.get('keepalive_s', 30))}",
-            "-o", "ServerAliveCountMax=3",
-            "-o", "StrictHostKeyChecking=accept-new",
-            "-L", f"{self.bind_host}:{self.local_port}:{self.target}",
-            "-p", str(cfg["port"]),
-        ]
-        identity = cfg.get("identity_file")
-        if identity:
-            ssh += ["-i", str(Path(identity).expanduser())]
-        ssh.append(f"{cfg['user']}@{cfg['host_name']}")
-
-        log_path = Path(self.state_file.parent) / "tunnel.log"
-        log_path.parent.mkdir(parents=True, exist_ok=True)
-        fh = log_path.open("ab")
-        fh.write(f"\n=== {time.strftime('%F %T')} {' '.join(ssh)}\n".encode())
-        fh.flush()
-
-        # Detached on purpose: the CLI process exits, the tunnel must survive.
-        proc = subprocess.Popen(
-            ssh, stdout=fh, stderr=fh, stdin=subprocess.DEVNULL, start_new_session=True
-        )
-
-        deadline = time.time() + float(cfg.get("connect_timeout_s", 15))
-        while time.time() < deadline:
-            if port_open(self.bind_host, self.local_port):
-                st = TunnelState(
-                    pid=proc.pid,
-                    local_port=self.local_port,
-                    target=self.target,
-                    started_at=time.time(),
-                    log_path=str(log_path),
-                )
-                self._write_state(st)
-                self.log(f"[tunnel] up: {self.bind_host}:{self.local_port} -> {self.target} "
-                         f"(ssh pid {proc.pid})")
-                return st
-            if proc.poll() is not None:
-                break
-            time.sleep(0.25)
-
-        tail = ""
-        try:
-            tail = log_path.read_text(encoding="utf-8", errors="replace")[-800:]
-        except OSError:
-            pass
-        if proc.poll() is None:
-            proc.terminate()
-        raise GatewayError(
-            "SSH tunnel failed to come up. "
-            f"target={cfg['user']}@{cfg['host_name']}:{cfg['port']} "
-            f"-> {self.target}\n--- ssh log tail ---\n{tail.strip()}"
-        )
-
-    def stop(self, quiet: bool = False) -> None:
-        st = self.read_state()
-        if st and st.alive:
-            try:
-                os.kill(st.pid, 15)
-                for _ in range(20):
-                    time.sleep(0.1)
-                    os.kill(st.pid, 0)
-            except OSError:
-                pass
-            else:
-                try:
-                    os.kill(st.pid, 9)
-                except OSError:
-                    pass
-            if not quiet:
-                self.log(f"[tunnel] stopped (pid {st.pid})")
-        try:
-            self.state_file.unlink()
-        except OSError:
-            pass
-
-    def status(self) -> dict:
-        st = self.read_state()
-        return {
-            "configured_target": f"{self.cfg.get('user')}@{self.cfg.get('host_name')}:"
-                                 f"{self.cfg.get('port')}",
-            "forward": f"{self.bind_host}:{self.local_port} -> {self.target}",
-            "pid": st.pid if st else None,
-            "alive": bool(st and st.alive),
-            "port_open": port_open(self.bind_host, self.local_port),
-        }
 
 
 # --------------------------------------------------------------------------
@@ -577,54 +423,19 @@ class Client:
 
 
 # --------------------------------------------------------------------------
-# endpoint resolution (direct vs tunnel vs auto)
+# endpoint resolution
 # --------------------------------------------------------------------------
 def resolve_endpoint(cfg: dict, *, force: bool = False, log=print) -> tuple[str, dict]:
-    """Return (base_url, diagnostics).
-
-    In `auto` mode the direct base_url is probed first; if it is not a Messages
-    API (HTML SPA, 405, DNS failure), the SSH tunnel is brought up and the probe
-    is repeated against 127.0.0.1:<local_port>.
-    """
-    mode = cfg["transport"]["mode"]
+    """Return (base_url, diagnostics) after checking the endpoint really speaks
+    the Messages API. A web SPA on the same host is the usual failure mode, so we
+    verify the response shape once and cache the verdict."""
     base = cfg["gateway"]["base_url"]
-    tunnel = Tunnel(cfg, log=log)
-    diag: dict[str, Any] = {"mode": mode, "attempts": []}
+    p = probe(base, cfg)
+    diag = {"mode": "direct", "transport": "direct",
+            "attempts": [{"target": base, **p}]}
+    if not p["ok"]:
+        diag["warning"] = (f"probe failed ({p['reason']}): {p.get('detail', '')}. "
+                           "确认 gateway.base_url 是否正确、网络是否可达。")
+    return base, diag
 
-    if mode in ("direct", "auto"):
-        p = probe(base, cfg) if not force else {**probe(base, cfg)}
-        diag["attempts"].append({"target": base, **p})
-        if p["ok"] or mode == "direct":
-            diag["transport"] = "direct"
-            if not p["ok"]:
-                diag["warning"] = (
-                    f"direct probe failed ({p['reason']}): {p.get('detail', '')}. "
-                    "Requests will likely fail; consider transport.mode = 'tunnel'."
-                )
-            return base, diag
 
-    if mode in ("tunnel", "auto"):
-        if cfg["transport"]["tunnel"].get("auto_start", True):
-            tunnel.start()
-        else:
-            st = tunnel.running()
-            if not st:
-                raise EndpointError(
-                    "transport.mode=tunnel but no tunnel is running and "
-                    "auto_start=false; run `cg tunnel start`"
-                )
-        local = (f"http://{cfg['transport.tunnel'].get('bind_host', '127.0.0.1')}:"
-                 f"{cfg['transport.tunnel'].get('local_port', 8787)}")
-        p2 = probe(local, cfg)
-        diag["attempts"].append({"target": local, **p2})
-        diag["transport"] = "tunnel"
-        if not p2["ok"]:
-            raise EndpointError(
-                "tunnel is up but the forwarded endpoint is still not a Messages API "
-                f"({p2['reason']}: {p2.get('detail', '')}).\n"
-                f"direct probe: {diag['attempts'][0]['reason']}\n"
-                "Verify gateway.base_url and transport.tunnel.remote_host."
-            )
-        return local, diag
-
-    raise EndpointError(f"unsupported transport.mode {mode!r}")
